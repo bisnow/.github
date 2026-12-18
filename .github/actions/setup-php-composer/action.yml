@@ -115,6 +115,11 @@ runs:
             # bring the JIT back.
             echo "opcache.jit=disable" >> "$HOME/.php-ci-ini/zz-coverage.ini"
             echo "opcache.jit_buffer_size=0" >> "$HOME/.php-ci-ini/zz-coverage.ini"
+            # The baked image also enables opcache for the CLI, and its
+            # optimizer compiles a function that returns a constant array into
+            # one opcode on the return line, so the array's other lines are
+            # never reported as executed and a covered method shows as missed.
+            echo "opcache.enable_cli=0" >> "$HOME/.php-ci-ini/zz-coverage.ini"
             echo "PHP_INI_SCAN_DIR=:$HOME/.php-ci-ini" >> "$GITHUB_ENV"
             echo "::notice::Enabled ${cov} for coverage via PHP_INI_SCAN_DIR"
           fi
@@ -124,8 +129,9 @@ runs:
         fi
         echo "use_system=$use_system" >> "$GITHUB_OUTPUT"
 
-    # The same JIT rule as the baked path: a coverage driver overrides
-    # zend_execute_ex, and a JIT left enabled warns on every PHP start.
+    # The same rules as the baked path: a coverage driver overrides
+    # zend_execute_ex, and a JIT left enabled warns on every PHP start; and
+    # opcache's optimizer hides covered lines from the coverage report.
     - name: Set up PHP (setup-php fallback)
       if: steps.php-check.outputs.use_system != 'true'
       uses: shivammathur/setup-php@v2
@@ -133,7 +139,7 @@ runs:
         php-version: ${{ inputs.php-version }}
         extensions: ${{ inputs.extensions }}
         coverage: ${{ inputs.coverage }}
-        ini-values: ${{ (inputs.coverage == 'pcov' || inputs.coverage == 'xdebug') && 'opcache.jit=disable, opcache.jit_buffer_size=0' || '' }}
+        ini-values: ${{ (inputs.coverage == 'pcov' || inputs.coverage == 'xdebug') && 'opcache.jit=disable, opcache.jit_buffer_size=0, opcache.enable_cli=0' || '' }}
         tools: composer
 
     - name: Get Composer cache directory
