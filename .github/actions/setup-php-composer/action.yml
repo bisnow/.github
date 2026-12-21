@@ -106,15 +106,16 @@ runs:
           if [ "$cov" = "pcov" ] || [ "$cov" = "xdebug" ]; then
             mkdir -p "$HOME/.php-ci-ini"
             echo "${cov}.enabled=1" > "$HOME/.php-ci-ini/zz-coverage.ini"
-            # Both drivers override zend_execute_ex, which the JIT refuses: with
-            # the baked image's JIT buffer allocated, every PHP process starts
-            # with "JIT is incompatible with third party extensions" on stderr,
-            # and PHPUnit turns that warning into a test error. Either knob alone
-            # disables it (opcache.jit=off does not: it keeps the buffer and the
-            # warning); both are set so an image that changes one default cannot
-            # bring the JIT back.
-            echo "opcache.jit=disable" >> "$HOME/.php-ci-ini/zz-coverage.ini"
-            echo "opcache.jit_buffer_size=0" >> "$HOME/.php-ci-ini/zz-coverage.ini"
+            # The baked image enables opcache for the CLI, which breaks coverage
+            # twice. Its optimizer compiles a function that returns a constant
+            # array into one opcode on the return line, so the array's other
+            # lines are never reported as executed and a covered method shows as
+            # missed. And both drivers override zend_execute_ex, which the JIT
+            # refuses: every PHP process starts with "JIT is incompatible with
+            # third party extensions" on stderr, and PHPUnit turns that warning
+            # into a test error. Turning CLI opcache off fixes both; this file
+            # is scanned last, so no image default can turn it back on.
+            echo "opcache.enable_cli=0" >> "$HOME/.php-ci-ini/zz-coverage.ini"
             echo "PHP_INI_SCAN_DIR=:$HOME/.php-ci-ini" >> "$GITHUB_ENV"
             echo "::notice::Enabled ${cov} for coverage via PHP_INI_SCAN_DIR"
           fi
@@ -124,8 +125,8 @@ runs:
         fi
         echo "use_system=$use_system" >> "$GITHUB_OUTPUT"
 
-    # The same JIT rule as the baked path: a coverage driver overrides
-    # zend_execute_ex, and a JIT left enabled warns on every PHP start.
+    # The same rule as the baked path: CLI opcache off, so its optimizer cannot
+    # hide covered lines and its JIT cannot clash with the coverage driver.
     - name: Set up PHP (setup-php fallback)
       if: steps.php-check.outputs.use_system != 'true'
       uses: shivammathur/setup-php@v2
@@ -133,7 +134,7 @@ runs:
         php-version: ${{ inputs.php-version }}
         extensions: ${{ inputs.extensions }}
         coverage: ${{ inputs.coverage }}
-        ini-values: ${{ (inputs.coverage == 'pcov' || inputs.coverage == 'xdebug') && 'opcache.jit=disable, opcache.jit_buffer_size=0' || '' }}
+        ini-values: ${{ (inputs.coverage == 'pcov' || inputs.coverage == 'xdebug') && 'opcache.enable_cli=0' || '' }}
         tools: composer
 
     - name: Get Composer cache directory
